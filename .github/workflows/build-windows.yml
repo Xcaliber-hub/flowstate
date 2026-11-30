@@ -55,7 +55,6 @@ jobs:
 
       # Adds the MSI to the existing release v<versionName>; the APK, notes and "latest" flag stay as they are.
       - name: Attach to GitHub Release
-        if: false   # APK-only build for 1.9.3 — no release exists to attach to; restored in a follow-up commit
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.name }}

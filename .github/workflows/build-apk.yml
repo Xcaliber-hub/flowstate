@@ -51,7 +51,6 @@ jobs:
         run: cp app/build/outputs/apk/release/app-release.apk "Flowstate-${{ steps.version.outputs.name }}.apk"
 
       - name: Publish GitHub Release
-        if: false   # APK-only build for 1.9.3 — publishing paused at Aditya's standing ask-before-releasing rule; restored in a follow-up commit
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.name }}
