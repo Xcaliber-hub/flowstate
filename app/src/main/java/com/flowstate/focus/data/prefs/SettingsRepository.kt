@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.flowstate.focus.domain.normalizeCheckInMinutes
 import com.flowstate.focus.domain.AppSettings
+import com.flowstate.focus.domain.ChatEmojiStyle
 import com.flowstate.focus.domain.GlassStyle
 import com.flowstate.focus.domain.ThemeMode
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -37,6 +38,8 @@ private object Keys {
     val GLASS = booleanPreferencesKey("glass_ui")
     /** Liquid or frosted glass. Old "liquid", "side_nav" and "side_nav_swapped" keys are simply ignored. */
     val GLASS_STYLE = stringPreferencesKey("glass_style")
+    /** 1.9.3: ChatEmojiStyle name. Missing (everyone updating) means Fluent 3D. */
+    val CHAT_EMOJI = stringPreferencesKey("chat_emoji")
     val FOCUS = intPreferencesKey("focus_min")
     val SHORT = intPreferencesKey("short_min")
     val LONG = intPreferencesKey("long_min")
@@ -65,6 +68,7 @@ private fun Preferences.toSettings(): AppSettings {
         // Fresh installs (nothing saved yet) start on liquid glass; people updating keep the frosted look.
         glassStyle = this[Keys.GLASS_STYLE]?.let { runCatching { GlassStyle.valueOf(it) }.getOrNull() }
             ?: if (this[Keys.THEME] == null) d.glassStyle else GlassStyle.FROSTED,
+        chatEmoji = this[Keys.CHAT_EMOJI]?.let { runCatching { ChatEmojiStyle.valueOf(it) }.getOrNull() } ?: d.chatEmoji,
         focusMin = this[Keys.FOCUS] ?: d.focusMin,
         shortBreakMin = this[Keys.SHORT] ?: d.shortBreakMin,
         longBreakMin = this[Keys.LONG] ?: d.longBreakMin,
@@ -89,6 +93,7 @@ private fun MutablePreferences.write(s: AppSettings) {
     this[Keys.ACCENT] = s.accentIndex
     this[Keys.GLASS] = s.glassUi
     this[Keys.GLASS_STYLE] = s.glassStyle.name
+    this[Keys.CHAT_EMOJI] = s.chatEmoji.name
     this[Keys.FOCUS] = s.focusMin
     this[Keys.SHORT] = s.shortBreakMin
     this[Keys.LONG] = s.longBreakMin

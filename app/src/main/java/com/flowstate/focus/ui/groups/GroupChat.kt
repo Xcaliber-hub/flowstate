@@ -121,6 +121,9 @@ import com.flowstate.focus.data.groups.CHAT_MAX_CHARS
 import com.flowstate.focus.data.groups.ChatMessage
 import com.flowstate.focus.data.groups.GroupMember
 import com.flowstate.focus.ui.components.AutoSizeText
+import com.flowstate.focus.ui.components.EmojiText
+import com.flowstate.focus.ui.components.FluentEmojiParser
+import com.flowstate.focus.ui.components.rememberFluentEmojiKeys
 import com.flowstate.focus.ui.components.FrostedGlassSurface
 import com.flowstate.focus.ui.components.Glass
 import com.flowstate.focus.ui.components.GlassBarSurface
@@ -164,7 +167,7 @@ internal fun ChatPill(avatars: List<GroupMember>, unread: Boolean, unreadCount: 
             Column(Modifier.weight(1f)) {
                 Text(if (unread && unreadCount > 0) "Group chat · $unreadCount new" else "Group chat",
                     style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                Text(preview ?: "Say hi to the group", style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                EmojiText(preview ?: "Say hi to the group", style = MaterialTheme.typography.bodySmall, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, color = content.copy(alpha = 0.75f),
                     fontWeight = if (unread) FontWeight.SemiBold else null)
             }
@@ -505,7 +508,7 @@ fun GroupChatScreen(onBack: () -> Unit, vm: GroupsViewModel = hiltViewModel()) {
     actionsFor?.let { m ->
         ModalBottomSheet(onDismissRequest = { actionsFor = null }) {
             Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-                Text(m.text, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                EmojiText(m.text, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
                 SheetAction(Icons.AutoMirrored.Rounded.Reply, "Reply") { actionsFor = null; startReply(m) }
                 SheetAction(Icons.Rounded.ContentCopy, "Copy text") { clipboard.setText(AnnotatedString(m.text)); actionsFor = null }
@@ -569,7 +572,7 @@ private fun ReaderRow(member: GroupMember, detail: String?, faded: Boolean) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).graphicsLayer { alpha = if (faded) 0.5f else 1f }, verticalAlignment = Alignment.CenterVertically) {
         ProfileAvatar(member.name, member.avatarId, 40)
         Spacer(Modifier.width(12.dp))
-        Text(member.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        EmojiText(member.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         detail?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
@@ -609,7 +612,7 @@ private fun MessageRow(
 
     Column(Modifier.fillMaxWidth().padding(top = if (firstOfRun) 10.dp else 0.dp)) {
         if (newDay) DayChip(m.sentAt)
-        if (!mine && firstOfRun) Text(m.name, style = MaterialTheme.typography.labelMedium, color = cs.primary, maxLines = 1,
+        if (!mine && firstOfRun) EmojiText(m.name, style = MaterialTheme.typography.labelMedium, color = cs.primary, maxLines = 1,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = avatarSize + 14.dp, bottom = 3.dp))
         Box(
             Modifier.fillMaxWidth()
@@ -684,8 +687,8 @@ private fun QuoteBlock(name: String, text: String, modifier: Modifier = Modifier
     ) {
         Box(Modifier.width(3.dp).fillMaxHeight().background(cs.primary))
         Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-            Text(prefix + name, style = MaterialTheme.typography.labelMedium, color = cs.primary, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(text, style = MaterialTheme.typography.bodySmall, color = ink.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            EmojiText(prefix + name, style = MaterialTheme.typography.labelMedium, color = cs.primary, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            EmojiText(text, style = MaterialTheme.typography.bodySmall, color = ink.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -697,7 +700,15 @@ private fun Bubble(m: ChatMessage, mine: Boolean, me: String?, tail: Boolean, on
     val r = 20.dp; val t = if (tail) 6.dp else r
     val shape = if (mine) RoundedCornerShape(r, r, t, r) else RoundedCornerShape(r, r, r, t)
     val glass = LocalGlassUi.current
+    // 1.9.3: a message of just 1 to 3 emoji is shown big, and without a bubble unless it quotes a reply
+    // (like most chat apps). With Fluent 3D only emoji that have an image count; System counts every emoji.
+    val emojiKeys = rememberFluentEmojiKeys()
+    val bigEmoji = remember(m.text, emojiKeys) {
+        FluentEmojiParser.emojiOnlyCount(m.text, emojiKeys?.let { keys -> { key: String -> key in keys } }) in 1..3
+    }
+    val bare = bigEmoji && m.replyTo == null
     val fill = when {
+        bare -> Modifier.clip(shape)
         glass -> Modifier.glassPanel(shape, if (mine) Glass.accentWash(strong = true) else null)
         mine -> Modifier.clip(shape).background(cs.primaryContainer)
         else -> Modifier.clip(shape).background(cs.surfaceContainerHigh)
@@ -705,7 +716,7 @@ private fun Bubble(m: ChatMessage, mine: Boolean, me: String?, tail: Boolean, on
     val ink = when { glass -> cs.onSurface; mine -> cs.onPrimaryContainer; else -> cs.onSurface }
     // Clickable after the fill, so the press ripple stays inside the bubble's shape.
     Box(modifier.then(fill).combinedClickable(onClick = {}, onLongClickLabel = "Message options", onLongClick = onLongPress)
-        .padding(horizontal = 12.dp, vertical = 8.dp)) {
+        .padding(horizontal = if (bare) 4.dp else 12.dp, vertical = if (bare) 2.dp else 8.dp)) {
         CompositionLocalProvider(LocalContentColor provides ink) {
             Column(Modifier.width(IntrinsicSize.Max)) {
                 m.replyTo?.let { q ->
@@ -714,7 +725,14 @@ private fun Bubble(m: ChatMessage, mine: Boolean, me: String?, tail: Boolean, on
                         modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp), onClick = { onQuoteClick(q) },
                     )
                 }
-                Text(m.text, style = MaterialTheme.typography.bodyLarge, color = ink, modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.dp))
+                // Emoji are drawn as Fluent 3D images inline (Settings › Chat emoji); the stored text is unchanged.
+                EmojiText(
+                    m.text,
+                    style = if (bigEmoji) MaterialTheme.typography.bodyLarge.copy(fontSize = 40.sp, lineHeight = 48.sp) else MaterialTheme.typography.bodyLarge,
+                    color = ink,
+                    emojiEm = if (bigEmoji) 1f else 1.2f,
+                    modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.dp),
+                )
             }
         }
     }
@@ -761,7 +779,7 @@ private fun EmptyChat(groupName: String, faces: List<Pair<String, String>>, onSt
         Spacer(Modifier.height(20.dp))
         STARTERS.forEach { s ->
             val shape = CircleShape
-            Text(s, style = MaterialTheme.typography.bodyMedium,
+            EmojiText(s, style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(vertical = 5.dp)
                     .then(if (glass) Modifier.glassPanel(shape) else Modifier.clip(shape).border(1.dp, cs.outline, shape))
                     .clickable(onClickLabel = "Send \"$s\"") { onStarter(s) }
@@ -821,7 +839,7 @@ private fun TypingRow(typingNow: List<TypingMember>, modifier: Modifier = Modifi
             Spacer(Modifier.width(8.dp))
             Box(fill.padding(horizontal = 16.dp, vertical = 14.dp)) { TypingDots(cs.onSurfaceVariant) }
         }
-        Text(label, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        EmojiText(label, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = avatarSize + 14.dp, top = 3.dp))
     }
 }

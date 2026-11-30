@@ -63,6 +63,8 @@ import androidx.compose.ui.unit.dp
 import com.flowstate.focus.data.groups.GroupMember
 import com.flowstate.focus.domain.groups.League
 import com.flowstate.focus.ui.components.DepthSurface
+import com.flowstate.focus.ui.components.EmojiGlyph
+import com.flowstate.focus.ui.components.EmojiText
 
 /**
  * A group member's weekly profile: large avatar, full name (never truncated), then a card with this
@@ -117,7 +119,7 @@ internal fun MemberProfileSheet(
                 }
             }
             sent?.let { emoji ->
-                Text(
+                EmojiText(
                     "Sent $emoji. ${member.name.ifBlank { "They" }} will see it when they open Flowstate.",
                     style = MaterialTheme.typography.bodySmall,
                     color = cs.onSurfaceVariant,
@@ -236,7 +238,7 @@ private fun EmojiSendButton(open: Boolean, sent: String?, modifier: Modifier, on
             .semantics { contentDescription = "Send an emoji" },
         contentAlignment = Alignment.Center,
     ) {
-        if (sent != null && !open) Text(sent, fontSize = 24.sp)
+        if (sent != null && !open) EmojiGlyph(sent, size = 30.dp, fontSize = 24.sp)
         else Icon(Icons.Rounded.AddReaction, contentDescription = null, tint = if (open) cs.onPrimaryContainer else cs.onSurface)
     }
 }
@@ -268,7 +270,7 @@ private fun EmojiTray(modifier: Modifier = Modifier, onPick: (String) -> Unit) {
                         onPick(emoji)
                     },
                 contentAlignment = Alignment.Center,
-            ) { Text(emoji, fontSize = 24.sp) }
+            ) { EmojiGlyph(emoji, size = 30.dp, fontSize = 24.sp) }
         }
     }
 }

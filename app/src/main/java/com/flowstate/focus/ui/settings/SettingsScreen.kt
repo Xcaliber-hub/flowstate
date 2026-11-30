@@ -64,6 +64,7 @@ import com.flowstate.focus.domain.checkInLabel
 import com.flowstate.focus.domain.AppSettings
 import com.flowstate.focus.domain.ThemeMode
 import com.flowstate.focus.domain.GlassStyle
+import com.flowstate.focus.domain.ChatEmojiStyle
 import com.flowstate.focus.service.FocusBlockerService
 import com.flowstate.focus.ui.components.Entrance
 import com.flowstate.focus.ui.components.GlassCard
@@ -178,6 +179,23 @@ fun SettingsScreen(onOpenBlockedApps: () -> Unit, onOpenWeekSessions: () -> Unit
                                 }
                             }
                         }
+                        // 1.9.3: how emoji in group chat are drawn. Messages are always sent as ordinary emoji.
+                        AutoSizeText("Chat emoji", style = MaterialTheme.typography.titleSmall)
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            ChatEmojiChoices.forEachIndexed { i, (style, label) ->
+                                SegmentedButton(
+                                    selected = s.chatEmoji == style,
+                                    onClick = { vm.update { it.copy(chatEmoji = style) } },
+                                    shape = SegmentedButtonDefaults.itemShape(i, ChatEmojiChoices.size),
+                                ) { AutoSizeText(label) }
+                            }
+                        }
+                        Text(
+                            if (s.chatEmoji == ChatEmojiStyle.FLUENT_3D) "Group chat shows emoji as Microsoft's 3D Fluent emoji, the same on every phone. The message box still uses your keyboard's emoji."
+                            else "Group chat shows emoji in your phone's own style.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -405,6 +423,9 @@ private tailrec fun Context.findActivity(): ComponentActivity? = when (this) {
 
 /** The two looks offered under Glass UI, in the order shown. */
 private val GlassStyleChoices = listOf(GlassStyle.LIQUID to "Liquid glass UI", GlassStyle.FROSTED to "Frosted glass UI")
+
+/** 1.9.3: the two emoji looks offered for group chat, in the order shown. */
+private val ChatEmojiChoices = listOf(ChatEmojiStyle.FLUENT_3D to "Fluent 3D", ChatEmojiStyle.SYSTEM to "System")
 
 /** Daily focus goal limits in minutes: 15 minutes to 16 hours. */
 private val DAILY_GOAL_RANGE_MIN = 15..960

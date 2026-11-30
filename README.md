@@ -17,6 +17,22 @@ A native Android focus app built with Kotlin, Jetpack Compose, Material 3, Hilt,
   </tr>
 </table>
 
+## 1.9.3: Fluent 3D emoji in group chat
+
+Every emoji in group chat is now drawn as Microsoft's 3D **Fluent Emoji**, so it looks the same on every phone instead of depending on the phone's emoji font.
+
+- **Where:** message bubbles, quoted replies (in bubbles and above the message box while replying or editing), the long-press sheet's preview, sender names, "Seen by" names, the typing line, conversation starters, the newest-message preview on the Group chat pill, emoji pings (the pop-up in `EmojiInbox`, "sent you 🔥", the emoji tray and the send button on a member's profile, and the "Sent 🔥" line).
+- **Big emoji:** a message of just 1 to 3 emoji is shown at about 40 sp per emoji, without a bubble (a reply keeps its bubble so the quote stays attached). This applies with either setting.
+- **Every emoji, every skin tone:** ZWJ sequences (🧑‍💻, 🏳️‍🌈, 🤦🏻‍♂️), keycaps (1️⃣) and all five skin tones. An emoji with a skin tone Fluent lacks falls back to its default yellow; one Fluent does not draw at all is shown as normal text. Fluent has **no country flags** (🇮🇳) and no multi-person family/couple emoji (👨‍👩‍👧), so those stay in the phone's font.
+- **Setting:** Settings › Appearance › **Chat emoji**: *Fluent 3D* (default, also for people updating) or *System* (the old look).
+- **The message box keeps the keyboard's emoji.** A text field cannot show inline images, so what you type looks like your phone's emoji until it is sent.
+- **Nothing changes in what is sent:** messages and pings stay plain Unicode in Firestore; copying a message copies the real emoji, and TalkBack reads them as before. No Firestore, rules or database change.
+- **Assets:** 3,145 WebP images (96 px, with alpha) in `app/src/main/assets/fluent3d/` named by codepoints (`1f44d_1f3fd.webp`), about **9.0 MB**, plus 256 px copies of the eight emoji pings (39 KB) in `fluent3d_large/`. The APK grows by roughly that much. Regenerate with `python3 tools/fluent_emoji/build_assets.py` (needs Pillow; downloads the repo's 3D PNGs and metadata).
+- **Performance:** images are decoded off the main thread into one shared in-memory cache (about 1/32 of the heap, 4 to 16 MB), so an emoji seen once draws instantly afterwards and nothing flickers while scrolling.
+- **Licence:** Fluent Emoji is © Microsoft Corporation, MIT licence; see `NOTICE.md` (also shipped in the app as `assets/licenses/fluent-emoji-LICENSE.txt`).
+- Code: `ui/components/FluentEmojiParser.kt` (pure Kotlin: emoji clusters and asset names, with JVM tests in `FluentEmojiParserTest`), `ui/components/FluentEmoji.kt` (`EmojiText`, `EmojiGlyph`, cache, `LocalChatEmojiStyle`).
+- Android version code is **47** (version **1.9.3**), same signing key.
+
 ## 1.8.8: Ten glass home-screen widgets, and Liquid glass UI
 
 Long-press the home screen › Widgets › Flowstate. The two 1.8.5 widgets are redesigned in place (same class names, so ones already on the home screen carry over) and eight are new:

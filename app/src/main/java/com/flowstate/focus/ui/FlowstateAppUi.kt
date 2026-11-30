@@ -33,6 +33,7 @@ import com.flowstate.focus.ui.groups.GroupsScreen
 import com.flowstate.focus.ui.groups.EmojiInbox
 import com.flowstate.focus.ui.groups.GroupChatScreen
 import com.flowstate.focus.ui.components.LocalGlassUi
+import com.flowstate.focus.ui.components.LocalChatEmojiStyle
 import com.flowstate.focus.ui.components.LocalGlassStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -216,7 +217,7 @@ fun FlowstateAppUi(
         val showTimerBar = navShown && timerState.isActive &&
             route != Routes.FOCUS && route != Routes.EXAMS
         val bottomExtra = if (showTimerBar) TimerBarHeight + TimerBarGap else 0.dp
-        CompositionLocalProvider(LocalBottomBarExtra provides bottomExtra, LocalBlurSource provides contentLayer, LocalTopBarState provides topBar, LocalGlassUi provides settings.glassUi, LocalGlassStyle provides settings.glassStyle) {
+        CompositionLocalProvider(LocalBottomBarExtra provides bottomExtra, LocalBlurSource provides contentLayer, LocalTopBarState provides topBar, LocalGlassUi provides settings.glassUi, LocalGlassStyle provides settings.glassStyle, LocalChatEmojiStyle provides settings.chatEmoji) {
         Box(Modifier.fillMaxSize().nestedScroll(scrollConnection)) {
             NavHost(
                 navController = nav,

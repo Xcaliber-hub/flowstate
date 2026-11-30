@@ -59,6 +59,8 @@ class FlowstateApp : Application() {
     override fun onCreate() {
         super.onCreate()
         com.flowstate.focus.util.CrashReporter.install(this)
+        // 1.9.3: list the Fluent emoji assets in the background so group chat has them on its first frame.
+        com.flowstate.focus.ui.components.FluentEmojiAssets.warmUp(this)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(Notifications.CHANNEL_TIMER, getString(R.string.channel_timer), NotificationManager.IMPORTANCE_LOW)

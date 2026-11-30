@@ -53,6 +53,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.flowstate.focus.data.groups.EmojiPing
 import com.flowstate.focus.domain.groups.EmojiPings
+import com.flowstate.focus.ui.components.EmojiGlyph
+import com.flowstate.focus.ui.components.EmojiText
 import com.flowstate.focus.ui.components.FrostedGlassSurface
 import kotlin.math.sin
 
@@ -126,8 +128,10 @@ private fun PingCard(ping: EmojiPing, remaining: Int, onDismiss: () -> Unit, onR
     ) {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(
+                // 1.9.3: the Fluent 3D emoji (256 px copy) at about the size the 88 sp glyph had; System: unchanged.
+                EmojiGlyph(
                     ping.emoji,
+                    size = 104.dp,
                     fontSize = 88.sp,
                     modifier = Modifier.graphicsLayer {
                         val s = squash.value
@@ -141,7 +145,7 @@ private fun PingCard(ping: EmojiPing, remaining: Int, onDismiss: () -> Unit, onR
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ProfileAvatar(ping.fromName, ping.fromAvatarId, 28)
-                Text("${ping.fromName} sent you ${ping.emoji}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                EmojiText("${ping.fromName} sent you ${ping.emoji}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             }
             EmojiPings.meaning(ping.emoji).takeIf { it.isNotEmpty() }?.let {
                 Spacer(Modifier.height(4.dp))

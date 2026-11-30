@@ -15,6 +15,9 @@ enum class ThemeMode {
 /** Settings › Appearance › Glass UI style for the floating bars (nav, timer bar, top bar). */
 enum class GlassStyle { LIQUID, FROSTED }
 
+/** 1.9.3: Settings › Appearance › Chat emoji. How emoji in group chat are drawn (messages stay plain Unicode). */
+enum class ChatEmojiStyle { FLUENT_3D, SYSTEM }
+
 @Immutable
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -24,6 +27,8 @@ data class AppSettings(
     val glassUi: Boolean = true,
     /** With Glass UI on: clear, lens-like liquid glass on the floating bars, or the frosted look. */
     val glassStyle: GlassStyle = GlassStyle.LIQUID,
+    /** 1.9.3: Microsoft Fluent 3D images for emoji in group chat, or the phone's own emoji font. */
+    val chatEmoji: ChatEmojiStyle = ChatEmojiStyle.FLUENT_3D,
     val focusMin: Int = 25,
     val shortBreakMin: Int = 5,
     val longBreakMin: Int = 15,
