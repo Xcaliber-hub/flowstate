@@ -27,9 +27,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -71,8 +71,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -99,7 +97,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
@@ -108,8 +105,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -119,6 +114,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.flowstate.focus.data.groups.CHAT_MAX_CHARS
 import com.flowstate.focus.data.groups.ChatMessage
+import com.flowstate.focus.data.groups.standInText
 import com.flowstate.focus.data.groups.GroupMember
 import com.flowstate.focus.ui.components.AutoSizeText
 import com.flowstate.focus.ui.components.EmojiText
@@ -276,7 +272,16 @@ fun GroupChatScreen(onBack: () -> Unit, vm: GroupsViewModel = hiltViewModel()) {
     var deleting by remember { mutableStateOf<ChatMessage?>(null) }
     var highlighted by remember { mutableStateOf<String?>(null) }
     var composerHeight by remember { mutableStateOf(TopBarHeight + 24.dp) }
-    val focus = remember { FocusRequester() }
+    // 1.9.4: a tapped GIF/sticker, shown full screen; and the message field's view, for focus.
+    var viewingMedia by remember { mutableStateOf<String?>(null) }
+    var fieldView by remember { mutableStateOf<android.widget.EditText?>(null) }
+    val focusField: () -> Unit = {
+        fieldView?.let { v ->
+            v.requestFocus()
+            (context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
+                ?.showSoftInput(v, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottomInset = WindowInsets.ime.union(WindowInsets.navigationBars).asPaddingValues().calculateBottomPadding()
     val others = state.members.filter { it.uid != me }
@@ -338,7 +343,7 @@ fun GroupChatScreen(onBack: () -> Unit, vm: GroupsViewModel = hiltViewModel()) {
         if (editingId != null) endEdit()
         replyingTo = m
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        runCatching { focus.requestFocus() }
+        focusField()
     }
     val jumpTo: (ChatReply) -> Unit = { q ->
         val found = chat.messages.indexOfFirst { it.id == q.id }
@@ -400,6 +405,7 @@ fun GroupChatScreen(onBack: () -> Unit, vm: GroupsViewModel = hiltViewModel()) {
                                 onQuoteClick = jumpTo,
                                 onLongPress = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); actionsFor = m },
                                 onSeenClick = { seenSheetFor = m },
+                                onMediaClick = { url -> viewingMedia = url },
                             )
                         }
                         if (chat.loadingOlder) item(key = "older") {
@@ -470,28 +476,58 @@ fun GroupChatScreen(onBack: () -> Unit, vm: GroupsViewModel = hiltViewModel()) {
                             replyingTo?.let { r ->
                                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     QuoteBlock(
-                                        name = if (r.uid == me) "yourself" else r.name, text = r.text, prefix = "Replying to ",
+                                        name = if (r.uid == me) "yourself" else r.name, text = r.standInText(), prefix = "Replying to ",
                                         modifier = Modifier.weight(1f),
                                     )
                                     IconButton(onClick = { replyingTo = null }) { Icon(Icons.Rounded.Close, contentDescription = "Cancel reply") }
                                 }
                             }
-                            BasicTextField(
-                                value = draft,
-                                onValueChange = { if (it.length <= CHAT_MAX_CHARS) draft = it },
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)
-                                    .focusRequester(focus)
-                                    .semantics { contentDescription = "Message ${group.name}" },
-                                textStyle = MaterialTheme.typography.bodyLarge.copy(color = ink),
-                                cursorBrush = SolidColor(ink),
-                                maxLines = 5,
-                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default),
-                                decorationBox = { inner ->
-                                    Box {
-                                        if (draft.isEmpty()) Text(if (editing != null) "Edit message" else if (replyingTo != null) "Reply" else "Message", style = MaterialTheme.typography.bodyLarge, color = ink.copy(alpha = 0.55f))
-                                        inner()
+                            // 1.9.4: the field is a GifEditText in an AndroidView, so keyboards can commit
+                            // GIFs/stickers into it (Gboard's GIF button sends a content URI, not text).
+                            // Its text still flows through `draft`, so drafts, the typing note and edit
+                            // mode behave exactly as they did with the Compose field.
+                            val applyViewText by rememberUpdatedState { t: String -> if (t != draft) draft = t }
+                            val suppressWatch = remember { booleanArrayOf(false) }
+                            AndroidView(
+                                factory = { ctx ->
+                                    GifEditText(ctx).apply {
+                                        background = null
+                                        setPadding(0, 0, 0, 0)
+                                        textSize = 16f
+                                        maxLines = 5
+                                        inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                                            android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                                            android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                                        filters = arrayOf(android.text.InputFilter.LengthFilter(CHAT_MAX_CHARS))
+                                        contentDescription = "Message ${group.name}"
+                                        onContentReceived = { uri, mime ->
+                                            if (editingId != null) endEdit()
+                                            val reply = replyingTo; replyingTo = null
+                                            vm.sendMedia(group.id, uri, mime, reply)
+                                        }
+                                        addTextChangedListener(object : android.text.TextWatcher {
+                                            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                                            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                                            override fun afterTextChanged(s: android.text.Editable?) {
+                                                if (!suppressWatch[0]) applyViewText(s?.toString().orEmpty())
+                                            }
+                                        })
+                                        fieldView = this
                                     }
                                 },
+                                update = { view ->
+                                    view.hint = if (editing != null) "Edit message" else if (replyingTo != null) "Reply" else "Message"
+                                    view.setTextColor(ink.toArgb())
+                                    view.setHintTextColor(ink.copy(alpha = 0.55f).toArgb())
+                                    if (view.text.toString() != draft) {
+                                        suppressWatch[0] = true
+                                        view.setText(draft)
+                                        view.setSelection(view.text.length)
+                                        suppressWatch[0] = false
+                                    }
+                                },
+                                onRelease = { if (fieldView === it) fieldView = null },
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
                             )
                         }
                     }
@@ -508,16 +544,16 @@ fun GroupChatScreen(onBack: () -> Unit, vm: GroupsViewModel = hiltViewModel()) {
     actionsFor?.let { m ->
         ModalBottomSheet(onDismissRequest = { actionsFor = null }) {
             Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-                EmojiText(m.text, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                EmojiText(m.standInText(), style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
                 SheetAction(Icons.AutoMirrored.Rounded.Reply, "Reply") { actionsFor = null; startReply(m) }
-                SheetAction(Icons.Rounded.ContentCopy, "Copy text") { clipboard.setText(AnnotatedString(m.text)); actionsFor = null }
+                if (m.text.isNotBlank()) SheetAction(Icons.Rounded.ContentCopy, "Copy text") { clipboard.setText(AnnotatedString(m.text)); actionsFor = null }
                 if (m.uid == me && !m.pending) {
-                    SheetAction(Icons.Rounded.Edit, "Edit") {
+                    if (m.text.isNotBlank()) SheetAction(Icons.Rounded.Edit, "Edit") {
                         actionsFor = null; replyingTo = null
                         if (editingId == null) stashedDraft = draft
                         editingId = m.id; editingOriginal = m.text; draft = m.text
-                        runCatching { focus.requestFocus() }
+                        focusField()
                     }
                     SheetAction(Icons.Rounded.Visibility, "Seen by") { actionsFor = null; seenSheetFor = m }
                     SheetAction(Icons.Rounded.DeleteOutline, "Delete for everyone", danger = true) { actionsFor = null; deleting = m }
@@ -552,6 +588,9 @@ fun GroupChatScreen(onBack: () -> Unit, vm: GroupsViewModel = hiltViewModel()) {
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
     }
+
+    // 1.9.4: a tapped GIF/sticker, full screen.
+    viewingMedia?.let { url -> MediaViewer(url) { viewingMedia = null } }
 }
 
 @Composable
@@ -595,6 +634,7 @@ private fun MessageRow(
     m: ChatMessage, mine: Boolean, me: String?, older: ChatMessage?, newer: ChatMessage?, highlighted: Boolean,
     seen: List<GroupMember>?, othersCount: Int,
     onReply: () -> Unit, onQuoteClick: (ChatReply) -> Unit, onLongPress: () -> Unit, onSeenClick: () -> Unit,
+    onMediaClick: (String) -> Unit,
 ) {
     val newDay = older == null || !sameDay(older.sentAt, m.sentAt)
     val firstOfRun = newDay || older == null || older.uid != m.uid || m.sentAt - older.sentAt > RUN_GAP_MS || m.replyTo != null
@@ -646,7 +686,7 @@ private fun MessageRow(
                     Box(Modifier.size(avatarSize)) { if (lastOfRun) ProfileAvatar(m.name, m.avatarId, avatarSize.value.toInt()) }
                     Spacer(Modifier.width(8.dp))
                 }
-                Bubble(m, mine, me, lastOfRun, onLongPress, onQuoteClick, Modifier.widthIn(max = 290.dp))
+                Bubble(m, mine, me, lastOfRun, onLongPress, onQuoteClick, onMediaClick, Modifier.widthIn(max = 290.dp))
             }
         }
         if (lastOfRun) Text(
@@ -695,7 +735,7 @@ private fun QuoteBlock(name: String, text: String, modifier: Modifier = Modifier
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bubble(m: ChatMessage, mine: Boolean, me: String?, tail: Boolean, onLongPress: () -> Unit, onQuoteClick: (ChatReply) -> Unit, modifier: Modifier) {
+private fun Bubble(m: ChatMessage, mine: Boolean, me: String?, tail: Boolean, onLongPress: () -> Unit, onQuoteClick: (ChatReply) -> Unit, onMediaClick: (String) -> Unit, modifier: Modifier) {
     val cs = MaterialTheme.colorScheme
     val r = 20.dp; val t = if (tail) 6.dp else r
     val shape = if (mine) RoundedCornerShape(r, r, t, r) else RoundedCornerShape(r, r, r, t)
@@ -725,8 +765,15 @@ private fun Bubble(m: ChatMessage, mine: Boolean, me: String?, tail: Boolean, on
                         modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp), onClick = { onQuoteClick(q) },
                     )
                 }
+                // 1.9.4: a GIF/sticker rides above the text (a media message usually has none).
+                m.mediaUrl?.let { url ->
+                    MediaMessage(
+                        url = url, type = m.mediaType, onClick = { onMediaClick(url) },
+                        modifier = Modifier.padding(bottom = if (m.text.isNotBlank()) 6.dp else 0.dp),
+                    )
+                }
                 // Emoji are drawn as Fluent 3D images inline (Settings › Chat emoji); the stored text is unchanged.
-                EmojiText(
+                if (m.text.isNotBlank()) EmojiText(
                     m.text,
                     style = if (bigEmoji) MaterialTheme.typography.bodyLarge.copy(fontSize = 40.sp, lineHeight = 48.sp) else MaterialTheme.typography.bodyLarge,
                     color = ink,

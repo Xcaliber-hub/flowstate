@@ -82,11 +82,16 @@ service cloud.firestore {
         && r.text is string && r.text.size() <= 140;
     }
     function validMessage(data) {
-      return data.keys().hasOnly(['uid', 'name', 'avatarId', 'text', 'sentAt', 'replyTo'])
+      return data.keys().hasOnly(['uid', 'name', 'avatarId', 'text', 'sentAt', 'replyTo', 'mediaUrl', 'mediaType', 'mediaSize'])
         && (!('replyTo' in data) || validReply(data.replyTo))
+        // 1.9.4: a GIF/sticker message has empty text and points at its file in Storage instead.
+        && (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 500
+            && data.mediaType in ['gif', 'sticker']
+            && (!('mediaSize' in data) || (data.mediaSize is int && data.mediaSize >= 0 && data.mediaSize <= 10000000))))
         && data.uid == request.auth.uid
         && validName(data) && validAvatar(data)
-        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && data.text is string && data.text.size() <= 500
+        && (data.text.size() >= 1 || 'mediaUrl' in data)
         && data.sentAt == request.time;
     }
     match /groups/{gid} {

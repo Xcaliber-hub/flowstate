@@ -41,6 +41,10 @@ class GroupsViewModel @Inject constructor(
     fun setChatVisible(visible: Boolean) = repository.setChatVisible(visible)
     fun loadOlderChat() = repository.loadOlderChat()
     suspend fun sendChat(groupId: String, text: String, replyTo: ChatMessage? = null): Boolean = repository.sendChat(groupId, text, replyTo)
+    /** 1.9.4: a GIF/sticker the keyboard committed into the chat field. */
+    fun sendMedia(groupId: String, uri: android.net.Uri, mimeType: String?, replyTo: ChatMessage? = null) {
+        viewModelScope.launch { repository.sendMediaChat(groupId, uri, mimeType, replyTo) }
+    }
     suspend fun editChat(groupId: String, messageId: String, text: String): Boolean = repository.editChat(groupId, messageId, text)
     fun deleteChat(groupId: String, messageId: String) = repository.deleteChat(groupId, messageId)
     fun clearChatError() = repository.clearChatError()

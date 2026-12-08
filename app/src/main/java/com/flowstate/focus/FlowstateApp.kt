@@ -35,7 +35,19 @@ private data class TimerWidgetKey(
 )
 
 @HiltAndroidApp
-class FlowstateApp : Application() {
+class FlowstateApp : Application(), coil.ImageLoaderFactory {
+    /**
+     * 1.9.4: Coil's loader for the whole app, with the animated GIF decoders registered
+     * (ImageDecoder on Android 9+, Coil's own below it) so chat GIFs actually move.
+     */
+    override fun newImageLoader(): coil.ImageLoader =
+        coil.ImageLoader.Builder(this)
+            .components {
+                if (android.os.Build.VERSION.SDK_INT >= 28) add(coil.decode.ImageDecoderDecoder.Factory())
+                else add(coil.decode.GifDecoder.Factory())
+            }
+            .crossfade(true)
+            .build()
     // Keep live group presence in sync even when the Groups tab is not open.
     @Inject lateinit var groupsRepository: GroupsRepository
     @Inject lateinit var chatPush: com.flowstate.focus.push.ChatPushSync

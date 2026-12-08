@@ -61,6 +61,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.flowstate.focus.data.groups.GroupMember
 import com.flowstate.focus.data.groups.GroupsState
+import com.flowstate.focus.data.groups.standInText
 import com.flowstate.focus.domain.AppSettings
 import com.flowstate.focus.domain.Status
 import com.flowstate.focus.domain.TimerState
@@ -144,7 +145,7 @@ fun GroupsScreen(settings: AppSettings, onOpenFocus: () -> Unit, onOpenChat: () 
                     item { GroupHeader(group.name, group.memberIds.size,
                         chatAvatars = state.members.filter { it.uid != state.user?.uid }.ifEmpty { state.members }.take(4),
                         unread = group.id in chat.unreadGroups, unreadCount = chat.unreadCounts[group.id] ?: 0,
-                        preview = chat.lastMessages[group.id]?.let { m -> (if (m.uid == state.user?.uid) "You" else m.name) + ": " + m.text },
+                        preview = chat.lastMessages[group.id]?.let { m -> (if (m.uid == state.user?.uid) "You" else m.name) + ": " + m.standInText() },
                         onChat = onOpenChat) {
                         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Join ${group.name} on Flowstate with code: ${group.id}")
                         context.startActivity(Intent.createChooser(send, "Invite friends"))

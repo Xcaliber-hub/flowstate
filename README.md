@@ -17,6 +17,14 @@ A native Android focus app built with Kotlin, Jetpack Compose, Material 3, Hilt,
   </tr>
 </table>
 
+## 1.9.4: GIFs and stickers in group chat
+
+- **Send from the keyboard.** The chat field now accepts rich content from Gboard, SwiftKey, Fleksy and friends: pick a GIF or sticker in the keyboard and it is sent as a message. (The field is a small native text view hosted in the Compose bar — that is what keyboards commit GIFs to; drafts, the typing note and edit mode work as before.)
+- **Stored in Firebase Storage.** The file uploads to `chat_media/<your uid>/` and the message carries its download URL, type (`gif`/`sticker`) and size. 10 MB cap, enforced in the app and in the Storage rules. Deleting a media message deletes its file too.
+- **Animated in the chat.** Coil renders the media (220dp, rounded, spinner while it loads), with the animated decoders registered app-wide — ImageDecoder on Android 9+, Coil's GIF decoder below. Tap a GIF or sticker for the full-screen viewer.
+- **Everything else treats media as a message.** Replies to and with GIFs work (quotes show "GIF"/"Sticker"), the group list preview shows the same labels, and the long-press sheet keeps Reply / Seen by / Delete for everyone — Copy and Edit hide on media-only messages, which have no text.
+- **Rules, in the repo.** `firestore.rules` accepts the new fields and empty-text media messages; the new `firebase/storage.rules` covers the uploads. Both still need publishing in the Firebase Console (Firestore and Storage rules) before media messages are accepted — until then they fail like any message the live rules reject.
+
 ## 1.9.3: Fluent 3D emoji in group chat
 
 Every emoji in group chat is now drawn as Microsoft's 3D **Fluent Emoji**, so it looks the same on every phone instead of depending on the phone's emoji font.

@@ -26,8 +26,8 @@ android {
         applicationId = "com.flowstate.focus"
         minSdk = 26
         targetSdk = 35
-        versionCode = 47
-        versionName = "1.9.3"
+        versionCode = 48
+        versionName = "1.9.4"
     }
 
     signingConfigs {
@@ -89,6 +89,11 @@ dependencies {
     implementation("com.google.firebase:firebase-auth-ktx")
     implementation("com.google.firebase:firebase-firestore")
     implementation("com.google.firebase:firebase-messaging")
+    // 1.9.4: chat GIF/sticker uploads (version managed by the Firebase BoM above).
+    implementation("com.google.firebase:firebase-storage")
+    // 1.9.4: GIF/sticker rendering in group chat; coil-gif supplies the animated decoders.
+    implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("io.coil-kt:coil-gif:2.7.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")

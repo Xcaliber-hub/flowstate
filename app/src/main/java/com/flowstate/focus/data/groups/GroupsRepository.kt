@@ -2,6 +2,7 @@ package com.flowstate.focus.data.groups
 
 import android.util.Log
 import android.content.Context
+import android.net.Uri
 import com.flowstate.focus.R
 import com.flowstate.focus.data.repo.SessionRepository
 import com.flowstate.focus.domain.groups.dailyTotalIst
@@ -72,7 +73,14 @@ import javax.inject.Singleton
  /** One group chat message. [pending] is true until the server has accepted it. */
  /** Someone else writing in the open chat right now. */
  data class TypingMember(val uid: String, val name: String, val avatarId: String)
- data class ChatMessage(val id: String, val uid: String, val name: String, val avatarId: String, val text: String, val sentAt: Long, val pending: Boolean = false, val replyTo: ChatReply? = null, val edited: Boolean = false)
+ data class ChatMessage(val id: String, val uid: String, val name: String, val avatarId: String, val text: String, val sentAt: Long, val pending: Boolean = false, val replyTo: ChatReply? = null, val edited: Boolean = false,
+    /** 1.9.4: a GIF/sticker message carries no text; [mediaUrl] points at Firebase Storage and [mediaType] is "gif" or "sticker". */
+    val mediaUrl: String? = null, val mediaType: String? = null, val mediaSize: Long? = null)
+
+/** What stands in for a message where one line of it is shown (the group list preview, a reply quote): its text, or what its media is. */
+fun ChatMessage.standInText(): String = text.ifBlank {
+    when (mediaType) { "gif" -> "GIF"; "sticker" -> "Sticker"; else -> "Media" }
+}
  /** The open group chat, newest message first. [unreadGroups] drives the dot on the Chat button. */
  data class ChatState(val groupId: String? = null, val messages: List<ChatMessage> = emptyList(), val loaded: Boolean = false, val loadingOlder: Boolean = false, val reachedStart: Boolean = false, val error: String? = null, val unreadGroups: Set<String> = emptySet(), val lastMessages: Map<String, ChatMessage> = emptyMap(),
     /** Open chat only: when each member last read it (uid to server time in ms), for "Seen by". */
@@ -451,7 +459,7 @@ class GroupsRepository @Inject constructor(
             val data = mutableMapOf<String, Any>("uid" to me.uid, "name" to me.name, "avatarId" to me.avatarId, "text" to clean, "sentAt" to FieldValue.serverTimestamp())
             if (replyTo != null) data["replyTo"] = mapOf(
                 "id" to replyTo.id, "uid" to replyTo.uid, "name" to replyTo.name.take(40),
-                "text" to replyTo.text.take(CHAT_REPLY_QUOTE_CHARS),
+                "text" to replyTo.standInText().take(CHAT_REPLY_QUOTE_CHARS),
             )
             ref.set(data)
                 .addOnSuccessListener { requestPush(groupId, ref.id) }
@@ -464,6 +472,49 @@ class GroupsRepository @Inject constructor(
         } catch (e: Exception) {
             // Firebase not configured or the client was shut down: nothing was queued.
             Log.w("Flowstate", "Group chat send failed", e)
+            _chat.update { it.copy(error = chatError(e)) }
+            return false
+        }
+        return try { task.await(); true }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { false }
+    }
+
+    /**
+     * 1.9.4: sends a GIF/sticker the keyboard committed (a content [uri]) to [groupId]: uploads it to
+     * Firebase Storage first, then writes the message pointing at the download URL, the same write
+     * [sendChat] makes plus the media fields. The message appears once the upload lands; a failed
+     * upload or write is reported on the chat's error line, like a rejected text message.
+     */
+    suspend fun sendMediaChat(groupId: String, uri: Uri, mimeType: String?, replyTo: ChatMessage? = null): Boolean {
+        val me = activeUser ?: return false
+        val type = if (mimeType?.contains("gif") == true) "gif" else "sticker"
+        val uploaded = try {
+            MediaUploader(context).uploadMedia(uri, type, me.uid)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            Log.w("Flowstate", "Group chat media upload failed", e)
+            _chat.update { it.copy(error = if (e is IllegalArgumentException) e.message ?: "That file can't be sent." else safeMessage(e)) }
+            return false
+        }
+        val task = try {
+            val ref = messagesRef(groupId).document()
+            val data = mutableMapOf<String, Any>("uid" to me.uid, "name" to me.name, "avatarId" to me.avatarId, "text" to "",
+                "mediaUrl" to uploaded.url, "mediaType" to type, "sentAt" to FieldValue.serverTimestamp())
+            if (uploaded.size > 0) data["mediaSize"] = uploaded.size
+            if (replyTo != null) data["replyTo"] = mapOf(
+                "id" to replyTo.id, "uid" to replyTo.uid, "name" to replyTo.name.take(40),
+                "text" to replyTo.standInText().take(CHAT_REPLY_QUOTE_CHARS),
+            )
+            ref.set(data)
+                .addOnSuccessListener { requestPush(groupId, ref.id) }
+                .addOnFailureListener { e ->
+                    Log.w("Flowstate", "Group chat media send failed", e)
+                    if (_chat.value.groupId == groupId && chatById.remove(ref.id) != null) publishChat()
+                    _chat.update { it.copy(error = chatError(e)) }
+                }
+        } catch (e: Exception) {
+            Log.w("Flowstate", "Group chat media send failed", e)
             _chat.update { it.copy(error = chatError(e)) }
             return false
         }
@@ -509,6 +560,8 @@ class GroupsRepository @Inject constructor(
             if (removed != null && _chat.value.groupId == groupId) { chatById[messageId] = removed; publishChat() }
             _chat.update { it.copy(error = chatError(e)) }
         }
+        // 1.9.4: a media message's file goes too, so deleted GIFs do not pile up in Storage.
+        removed?.mediaUrl?.let { url -> scope.launch { runCatching { deleteMedia(url) } } }
     }
     fun clearChatError() { _chat.update { it.copy(error = null) } }
 
@@ -561,7 +614,10 @@ class GroupsRepository @Inject constructor(
     private fun readsRef(groupId: String) = dbRequired().collection("groups").document(groupId).collection("reads")
     private fun typingRef(groupId: String) = dbRequired().collection("groups").document(groupId).collection("typing")
     private fun decodeMessage(d: DocumentSnapshot): ChatMessage? {
-        val text = d.getString("text")?.takeIf { it.isNotBlank() } ?: return null
+        // 1.9.4: a media message's text is empty; it is a message as long as it has text or media.
+        val mediaUrl = d.getString("mediaUrl")?.takeIf { it.isNotBlank() }
+        val text = d.getString("text") ?: ""
+        if (text.isBlank() && mediaUrl == null) return null
         // A just-sent message has no server time yet; estimate it so it sorts at the bottom.
         val sent = d.getTimestamp("sentAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time ?: System.currentTimeMillis()
         val reply = (d.get("replyTo") as? Map<*, *>)?.let { r ->
@@ -569,7 +625,8 @@ class GroupsRepository @Inject constructor(
             ChatReply(id, r["uid"] as? String ?: "", (r["name"] as? String)?.ifBlank { null } ?: "Focus member", r["text"] as? String ?: "")
         }
         return ChatMessage(d.id, d.getString("uid").orEmpty(), d.getString("name").orEmpty().ifBlank { "Focus member" },
-            PresetAvatars.fallback(d.getString("avatarId")), text, sent, d.metadata.hasPendingWrites(), reply, edited = d.contains("editedAt"))
+            PresetAvatars.fallback(d.getString("avatarId")), text, sent, d.metadata.hasPendingWrites(), reply, edited = d.contains("editedAt"),
+            mediaUrl = mediaUrl, mediaType = d.getString("mediaType"), mediaSize = d.getLong("mediaSize"))
     }
     private fun publishChat() {
         _chat.update { it.copy(messages = chatById.values.sortedWith(compareByDescending<ChatMessage> { m -> m.sentAt }.thenByDescending { m -> m.id })) }
@@ -839,3 +896,5 @@ private const val TYPING_LEFTOVER_MS = 15_000L
 internal const val CHAT_MAX_CHARS = 500
 /** How much of the original a reply quotes. */
 internal const val CHAT_REPLY_QUOTE_CHARS = 140
+/** 1.9.4: the largest GIF/sticker the chat accepts; the Storage rules enforce the same cap. */
+internal const val CHAT_MEDIA_MAX_BYTES = 10_000_000L
