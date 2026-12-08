@@ -491,7 +491,12 @@ class GroupsRepository @Inject constructor(
         val me = activeUser ?: return false
         val type = if (mimeType?.contains("gif") == true) "gif" else "sticker"
         val uploaded = try {
-            MediaUploader(context, auth, readResource(R.string.flowstate_push_url)).uploadMedia(uri, type, mimeType, linkUri)
+            // The uploader does blocking file and network I/O; this function is called from the
+            // view model's (main) scope, where Android kills socket work with a messageless
+            // NetworkOnMainThreadException — the 1.9.4–1.9.6 "Something went wrong" bug.
+            withContext(Dispatchers.IO) {
+                MediaUploader(context, auth, readResource(R.string.flowstate_push_url)).uploadMedia(uri, type, mimeType, linkUri)
+            }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             Log.w("Flowstate", "Group chat media upload failed", e)

@@ -17,6 +17,10 @@ A native Android focus app built with Kotlin, Jetpack Compose, Material 3, Hilt,
   </tr>
 </table>
 
+## 1.9.7: The actual GIF-send fix — threading
+
+- The media uploader does blocking file/network I/O but was called from the view model's main-thread scope, so Android killed the socket work with a messageless `NetworkOnMainThreadException` — which the chat then showed as a generic "Something went wrong". (Push sends never hit this because they run on the repository's own scope.) The upload now runs on the IO dispatcher. This was the real blocker in 1.9.4–1.9.6; the 1.9.6 keyboard-URL handling stays and is still needed for KLIPY keyboards.
+
 ## 1.9.6: Keyboard compatibility fix for chat GIFs
 
 - KLIPY-based keyboards (Clink and friends) do not hand over a local file when you pick a GIF — they commit an https URL, as the content URI or the link URI. 1.9.5 only knew how to read local files, so those sends failed with a generic error. The uploader now tries every shape (local stream, content URL, link URL) and downloads what it is given, still under the same 10 MB cap.
