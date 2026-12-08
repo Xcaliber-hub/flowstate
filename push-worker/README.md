@@ -31,6 +31,21 @@ Put the Worker URL (e.g. `https://flowstate-push.yourname.workers.dev`) into
 `app/src/main/res/values/flowstate_push.xml` → `flowstate_push_url`, then push to main as usual.
 Blank URL = pushes off; chat still works.
 
+## 5. Chat GIFs/stickers (1.9.5)
+
+Firebase Storage needs the Blaze plan, so chat media lives in Cloudflare R2 instead (free tier),
+served by this same Worker. One-time setup:
+
+1. Cloudflare dashboard → **R2** → **Create bucket** → name it `flowstate-media` → create.
+   (If R2 asks you to enable it first, do that; the free tier covers 10 GB.)
+2. **Workers & Pages** → `flowstate-push` → **Settings** → **Bindings** → **Add** → **R2 bucket**:
+   variable name `MEDIA`, bucket `flowstate-media` → save.
+3. Re-paste the updated `worker.js` (step 2 above) → **Deploy**.
+
+Until the binding exists, uploads answer "Media storage is not set up yet" and the app shows that;
+text chat and pushes are unaffected. Files are stored as `<uid>/<uuid>.<ext>`, capped at 10 MB,
+readable by anyone with the (unguessable) link, deletable only by their sender.
+
 ## Notes
 - No Firestore rules change is needed: the relay reads with the service account.
 - The relay only pushes a message that the caller wrote, in a group they belong to, sent in the last 2 minutes.

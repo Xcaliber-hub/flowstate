@@ -7,6 +7,12 @@
 //   4. sends one high-priority FCM data message to the topic "chat_<groupId>".
 // So nobody can push text they did not send, or push into a group they are not in.
 //
+// Since 1.9.5 it also hosts chat GIFs/stickers (Firebase Storage needs the Blaze plan; R2 does not):
+//   POST   /media/upload        raw image bytes + ID token -> { url, size }; stored in R2 as <uid>/<uuid>.<ext>
+//   GET    /media/<uid>/<file>  public read (keys are unguessable UUIDs), long-lived cache headers
+//   DELETE /media/<uid>/<file>  ID token, owner only
+// The R2 bucket is bound as MEDIA (see wrangler.toml / README step 5).
+//
 // Secrets (Worker > Settings > Variables and Secrets):
 //   FIREBASE_PROJECT_ID  flowstate-241f0
 //   SA_CLIENT_EMAIL      client_email from the service account JSON
@@ -24,6 +30,11 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/") return text("Flowstate push relay is running.");
+    if (request.method === "POST" && url.pathname === "/media/upload") return mediaUpload(request, env);
+    if (url.pathname.startsWith("/media/")) {
+      if (request.method === "GET") return mediaGet(url, env);
+      if (request.method === "DELETE") return mediaDelete(request, url, env);
+    }
     if (request.method !== "POST" || url.pathname !== "/notify") return text("Not found", 404);
     try {
       const auth = request.headers.get("Authorization") || "";
@@ -77,6 +88,65 @@ export default {
 };
 
 function text(s, status = 200) { return new Response(s, { status, headers: { "Content-Type": "text/plain" } }); }
+function json(o) { return new Response(JSON.stringify(o), { headers: { "Content-Type": "application/json" } }); }
+
+// ---------- Chat media (1.9.5): GIFs/stickers in R2, bound as MEDIA ----------
+const MEDIA_MAX_BYTES = 10_000_000;
+const MEDIA_TYPES = { "image/gif": "gif", "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
+const MEDIA_KEY_RE = /^[A-Za-z0-9_-]+\/[0-9a-f-]{36}\.(gif|png|jpg|webp)$/;
+
+async function callerUid(request, env) {
+  const auth = request.headers.get("Authorization") || "";
+  return verifyIdToken(auth.startsWith("Bearer ") ? auth.slice(7) : "", env.FIREBASE_PROJECT_ID);
+}
+
+async function mediaUpload(request, env) {
+  try {
+    if (!env.MEDIA) return text("Media storage is not set up yet", 503);
+    const uid = await callerUid(request, env);
+    if (!uid) return text("Unauthorized", 401);
+    const type = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+    const ext = MEDIA_TYPES[type];
+    if (!ext) return text("Only GIF, PNG, JPEG and WebP images can be sent", 415);
+    if (Number(request.headers.get("Content-Length") || 0) > MEDIA_MAX_BYTES)
+      return text("That file is too large — the limit is 10 MB.", 413);
+    const bytes = await request.arrayBuffer();
+    if (bytes.byteLength === 0) return text("Empty file", 400);
+    if (bytes.byteLength > MEDIA_MAX_BYTES) return text("That file is too large — the limit is 10 MB.", 413);
+    const key = `${uid}/${crypto.randomUUID()}.${ext}`;
+    await env.MEDIA.put(key, bytes, { httpMetadata: { contentType: type } });
+    return json({ url: `${new URL(request.url).origin}/media/${key}`, size: bytes.byteLength });
+  } catch (e) {
+    return text(`Error: ${e && e.message ? e.message : e}`, 500);
+  }
+}
+
+async function mediaGet(url, env) {
+  if (!env.MEDIA) return text("Media storage is not set up yet", 503);
+  const key = url.pathname.slice("/media/".length);
+  if (!MEDIA_KEY_RE.test(key)) return text("Not found", 404);
+  const obj = await env.MEDIA.get(key);
+  if (!obj) return text("Not found", 404);
+  const headers = new Headers();
+  obj.writeHttpMetadata(headers);
+  headers.set("Cache-Control", "public, max-age=31536000, immutable");
+  headers.set("ETag", obj.httpEtag);
+  return new Response(obj.body, { headers });
+}
+
+async function mediaDelete(request, url, env) {
+  try {
+    if (!env.MEDIA) return text("Media storage is not set up yet", 503);
+    const uid = await callerUid(request, env);
+    if (!uid) return text("Unauthorized", 401);
+    const key = url.pathname.slice("/media/".length);
+    if (!key.startsWith(`${uid}/`)) return text("Forbidden", 403);
+    await env.MEDIA.delete(key);
+    return text("Deleted", 200);
+  } catch (e) {
+    return text(`Error: ${e && e.message ? e.message : e}`, 500);
+  }
+}
 
 function remember(id) {
   const now = Date.now();

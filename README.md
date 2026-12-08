@@ -17,6 +17,12 @@ A native Android focus app built with Kotlin, Jetpack Compose, Material 3, Hilt,
   </tr>
 </table>
 
+## 1.9.5: Chat media moves to Cloudflare (still free)
+
+- **Why:** 1.9.4 sent GIF/sticker files to Firebase Storage — which turns out to need the Blaze plan (the project is on Spark, so no bucket exists at all). Nothing else about the feature changes.
+- **Now:** uploads go to the push Worker's new `POST /media/upload`, stored in a Cloudflare R2 bucket (`flowstate-media`, free tier) and served back from the Worker at `/media/<uid>/<uuid>.<ext>`; deleting a message deletes its file through the same route. The Worker checks the sender's Firebase ID token exactly like it does for pushes; files are capped at 10 MB, images only, readable by anyone with the unguessable link. Setup is step 5 of `push-worker/README.md` (create the bucket, bind it as `MEDIA`, re-deploy the Worker) — until that is done, GIF sends answer "GIFs aren't set up on the server yet" and text chat is unaffected.
+- The `firebase-storage` dependency and `firebase/storage.rules` from 1.9.4 are gone again; the Firestore rules change from 1.9.4 still stands (media fields on messages) and still needs publishing.
+
 ## 1.9.4: GIFs and stickers in group chat
 
 - **Send from the keyboard.** The chat field now accepts rich content from Gboard, SwiftKey, Fleksy and friends: pick a GIF or sticker in the keyboard and it is sent as a message. (The field is a small native text view hosted in the Compose bar — that is what keyboards commit GIFs to; drafts, the typing note and edit mode work as before.)

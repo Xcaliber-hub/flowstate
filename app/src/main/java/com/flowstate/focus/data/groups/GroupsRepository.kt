@@ -481,16 +481,17 @@ class GroupsRepository @Inject constructor(
     }
 
     /**
-     * 1.9.4: sends a GIF/sticker the keyboard committed (a content [uri]) to [groupId]: uploads it to
-     * Firebase Storage first, then writes the message pointing at the download URL, the same write
-     * [sendChat] makes plus the media fields. The message appears once the upload lands; a failed
-     * upload or write is reported on the chat's error line, like a rejected text message.
+     * 1.9.4: sends a GIF/sticker the keyboard committed (a content [uri]) to [groupId]: uploads it
+     * first (1.9.5: to the push Worker's R2 bucket — Firebase Storage needs the Blaze plan), then
+     * writes the message pointing at the file's URL, the same write [sendChat] makes plus the media
+     * fields. The message appears once the upload lands; a failed upload or write is reported on
+     * the chat's error line, like a rejected text message.
      */
     suspend fun sendMediaChat(groupId: String, uri: Uri, mimeType: String?, replyTo: ChatMessage? = null): Boolean {
         val me = activeUser ?: return false
         val type = if (mimeType?.contains("gif") == true) "gif" else "sticker"
         val uploaded = try {
-            MediaUploader(context).uploadMedia(uri, type, me.uid)
+            MediaUploader(context, auth, readResource(R.string.flowstate_push_url)).uploadMedia(uri, type, mimeType)
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             Log.w("Flowstate", "Group chat media upload failed", e)
@@ -560,8 +561,8 @@ class GroupsRepository @Inject constructor(
             if (removed != null && _chat.value.groupId == groupId) { chatById[messageId] = removed; publishChat() }
             _chat.update { it.copy(error = chatError(e)) }
         }
-        // 1.9.4: a media message's file goes too, so deleted GIFs do not pile up in Storage.
-        removed?.mediaUrl?.let { url -> scope.launch { runCatching { deleteMedia(url) } } }
+        // 1.9.4: a media message's file goes too, so deleted GIFs do not pile up in the bucket.
+        removed?.mediaUrl?.let { url -> scope.launch { runCatching { deleteMedia(readResource(R.string.flowstate_push_url), auth, url) } } }
     }
     fun clearChatError() { _chat.update { it.copy(error = null) } }
 
