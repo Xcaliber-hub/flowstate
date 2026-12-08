@@ -487,15 +487,17 @@ class GroupsRepository @Inject constructor(
      * fields. The message appears once the upload lands; a failed upload or write is reported on
      * the chat's error line, like a rejected text message.
      */
-    suspend fun sendMediaChat(groupId: String, uri: Uri, mimeType: String?, replyTo: ChatMessage? = null): Boolean {
+    suspend fun sendMediaChat(groupId: String, uri: Uri, mimeType: String?, replyTo: ChatMessage? = null, linkUri: Uri? = null): Boolean {
         val me = activeUser ?: return false
         val type = if (mimeType?.contains("gif") == true) "gif" else "sticker"
         val uploaded = try {
-            MediaUploader(context, auth, readResource(R.string.flowstate_push_url)).uploadMedia(uri, type, mimeType)
+            MediaUploader(context, auth, readResource(R.string.flowstate_push_url)).uploadMedia(uri, type, mimeType, linkUri)
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             Log.w("Flowstate", "Group chat media upload failed", e)
-            _chat.update { it.copy(error = if (e is IllegalArgumentException) e.message ?: "That file can't be sent." else safeMessage(e)) }
+            // The uploader's own messages are written for the chat error line; anything else goes
+            // through the usual filter.
+            _chat.update { it.copy(error = if (e is IllegalArgumentException || e is IllegalStateException) e.message ?: "That file can't be sent." else safeMessage(e)) }
             return false
         }
         val task = try {

@@ -500,10 +500,10 @@ fun GroupChatScreen(onBack: () -> Unit, vm: GroupsViewModel = hiltViewModel()) {
                                             android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                                         filters = arrayOf(android.text.InputFilter.LengthFilter(CHAT_MAX_CHARS))
                                         contentDescription = "Message ${group.name}"
-                                        onContentReceived = { uri, mime ->
+                                        onContentReceived = { uri, mime, link ->
                                             if (editingId != null) endEdit()
                                             val reply = replyingTo; replyingTo = null
-                                            vm.sendMedia(group.id, uri, mime, reply)
+                                            vm.sendMedia(group.id, uri, mime, reply, link)
                                         }
                                         addTextChangedListener(object : android.text.TextWatcher {
                                             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}

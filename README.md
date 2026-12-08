@@ -17,6 +17,11 @@ A native Android focus app built with Kotlin, Jetpack Compose, Material 3, Hilt,
   </tr>
 </table>
 
+## 1.9.6: Keyboard compatibility fix for chat GIFs
+
+- KLIPY-based keyboards (Clink and friends) do not hand over a local file when you pick a GIF — they commit an https URL, as the content URI or the link URI. 1.9.5 only knew how to read local files, so those sends failed with a generic error. The uploader now tries every shape (local stream, content URL, link URL) and downloads what it is given, still under the same 10 MB cap.
+- Read/upload failures now show their actual reason on the chat error line instead of "Something went wrong".
+
 ## 1.9.5: Chat media moves to Cloudflare (still free)
 
 - **Why:** 1.9.4 sent GIF/sticker files to Firebase Storage — which turns out to need the Blaze plan (the project is on Spark, so no bucket exists at all). Nothing else about the feature changes.

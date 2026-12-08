@@ -26,8 +26,8 @@ android {
         applicationId = "com.flowstate.focus"
         minSdk = 26
         targetSdk = 35
-        versionCode = 49
-        versionName = "1.9.5"
+        versionCode = 50
+        versionName = "1.9.6"
     }
 
     signingConfigs {

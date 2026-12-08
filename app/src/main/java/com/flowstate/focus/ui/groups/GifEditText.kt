@@ -20,8 +20,12 @@ class GifEditText @JvmOverloads constructor(
     attrs: AttributeSet? = null,
 ) : EditText(context, attrs) {
 
-    /** Called on the UI thread when the keyboard commits a GIF/sticker: its URI and MIME type. */
-    var onContentReceived: ((Uri, String?) -> Unit)? = null
+    /**
+     * Called on the UI thread when the keyboard commits a GIF/sticker: its content URI, its MIME
+     * type, and its link URI (some keyboards — KLIPY-based ones like Clink — commit a plain https
+     * URL as one or the other instead of a local file).
+     */
+    var onContentReceived: ((Uri, String?, Uri?) -> Unit)? = null
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         val base = super.onCreateInputConnection(outAttrs) ?: return null
@@ -33,7 +37,7 @@ class GifEditText @JvmOverloads constructor(
             }
             val description = info.description
             val mime = if (description != null && description.mimeTypeCount > 0) description.getMimeType(0) else null
-            onContentReceived?.invoke(info.contentUri, mime)
+            onContentReceived?.invoke(info.contentUri, mime, info.linkUri)
             true
         }
     }
