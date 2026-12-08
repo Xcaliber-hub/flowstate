@@ -7,11 +7,12 @@
 //   4. sends one high-priority FCM data message to the topic "chat_<groupId>".
 // So nobody can push text they did not send, or push into a group they are not in.
 //
-// Since 1.9.5 it also hosts chat GIFs/stickers (Firebase Storage needs the Blaze plan; R2 does not):
-//   POST   /media/upload        raw image bytes + ID token -> { url, size }; stored in R2 as <uid>/<uuid>.<ext>
+// Since 1.9.5 it also hosts chat GIFs/stickers (Firebase Storage needs the Blaze plan, and R2
+// wants a card on file — Workers KV is part of the free Workers plan, so the files live there):
+//   POST   /media/upload        raw image bytes + ID token -> { url, size }; stored as <uid>/<uuid>.<ext>
 //   GET    /media/<uid>/<file>  public read (keys are unguessable UUIDs), long-lived cache headers
 //   DELETE /media/<uid>/<file>  ID token, owner only
-// The R2 bucket is bound as MEDIA (see wrangler.toml / README step 5).
+// The KV namespace is bound as MEDIA (see wrangler.toml / README step 5).
 //
 // Secrets (Worker > Settings > Variables and Secrets):
 //   FIREBASE_PROJECT_ID  flowstate-241f0
@@ -90,7 +91,7 @@ export default {
 function text(s, status = 200) { return new Response(s, { status, headers: { "Content-Type": "text/plain" } }); }
 function json(o) { return new Response(JSON.stringify(o), { headers: { "Content-Type": "application/json" } }); }
 
-// ---------- Chat media (1.9.5): GIFs/stickers in R2, bound as MEDIA ----------
+// ---------- Chat media (1.9.5): GIFs/stickers in Workers KV, bound as MEDIA ----------
 const MEDIA_MAX_BYTES = 10_000_000;
 const MEDIA_TYPES = { "image/gif": "gif", "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
 const MEDIA_KEY_RE = /^[A-Za-z0-9_-]+\/[0-9a-f-]{36}\.(gif|png|jpg|webp)$/;
@@ -114,7 +115,7 @@ async function mediaUpload(request, env) {
     if (bytes.byteLength === 0) return text("Empty file", 400);
     if (bytes.byteLength > MEDIA_MAX_BYTES) return text("That file is too large — the limit is 10 MB.", 413);
     const key = `${uid}/${crypto.randomUUID()}.${ext}`;
-    await env.MEDIA.put(key, bytes, { httpMetadata: { contentType: type } });
+    await env.MEDIA.put(key, bytes, { metadata: { contentType: type } });
     return json({ url: `${new URL(request.url).origin}/media/${key}`, size: bytes.byteLength });
   } catch (e) {
     return text(`Error: ${e && e.message ? e.message : e}`, 500);
@@ -125,13 +126,11 @@ async function mediaGet(url, env) {
   if (!env.MEDIA) return text("Media storage is not set up yet", 503);
   const key = url.pathname.slice("/media/".length);
   if (!MEDIA_KEY_RE.test(key)) return text("Not found", 404);
-  const obj = await env.MEDIA.get(key);
-  if (!obj) return text("Not found", 404);
-  const headers = new Headers();
-  obj.writeHttpMetadata(headers);
+  const { value, metadata } = await env.MEDIA.getWithMetadata(key, { type: "arrayBuffer" });
+  if (!value) return text("Not found", 404);
+  const headers = new Headers({ "Content-Type": (metadata && metadata.contentType) || "application/octet-stream" });
   headers.set("Cache-Control", "public, max-age=31536000, immutable");
-  headers.set("ETag", obj.httpEtag);
-  return new Response(obj.body, { headers });
+  return new Response(value, { headers });
 }
 
 async function mediaDelete(request, url, env) {

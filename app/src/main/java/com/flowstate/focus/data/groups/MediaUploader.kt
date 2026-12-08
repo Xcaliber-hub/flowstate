@@ -12,7 +12,7 @@ import java.net.URL
 data class UploadedMedia(val url: String, val size: Long)
 
 /**
- * 1.9.5: uploads a GIF or sticker the keyboard handed the chat to the push Worker's R2 bucket
+ * 1.9.5: uploads a GIF or sticker the keyboard handed the chat to the push Worker's KV store
  * (POST <worker>/media/upload, raw bytes, the sender's Firebase ID token as the bearer — the same
  * relay and the same check as chat pushes). Firebase Storage would need the Blaze plan; this stays
  * on free tiers. Returns the public URL a chat message points at. Files over

@@ -33,18 +33,19 @@ Blank URL = pushes off; chat still works.
 
 ## 5. Chat GIFs/stickers (1.9.5)
 
-Firebase Storage needs the Blaze plan, so chat media lives in Cloudflare R2 instead (free tier),
-served by this same Worker. One-time setup:
+Firebase Storage needs the Blaze plan and Cloudflare R2 wants a card on file, so chat media lives
+in Workers KV instead — part of the free Workers plan, served by this same Worker. One-time setup:
 
-1. Cloudflare dashboard → **R2** → **Create bucket** → name it `flowstate-media` → create.
-   (If R2 asks you to enable it first, do that; the free tier covers 10 GB.)
-2. **Workers & Pages** → `flowstate-push` → **Settings** → **Bindings** → **Add** → **R2 bucket**:
-   variable name `MEDIA`, bucket `flowstate-media` → save.
+1. Cloudflare dashboard → **Workers & Pages** → **KV** → **Create namespace** → name it
+   `flowstate-media` → create.
+2. **Workers & Pages** → `flowstate-push` → **Settings** → **Bindings** → **Add** → **KV namespace**:
+   variable name `MEDIA`, namespace `flowstate-media` → save.
 3. Re-paste the updated `worker.js` (step 2 above) → **Deploy**.
 
 Until the binding exists, uploads answer "Media storage is not set up yet" and the app shows that;
 text chat and pushes are unaffected. Files are stored as `<uid>/<uuid>.<ext>`, capped at 10 MB,
-readable by anyone with the (unguessable) link, deletable only by their sender.
+readable by anyone with the (unguessable) link, deletable only by their sender. The KV free tier
+(1 GB stored, 1,000 writes a day) is far beyond group-chat use.
 
 ## Notes
 - No Firestore rules change is needed: the relay reads with the service account.

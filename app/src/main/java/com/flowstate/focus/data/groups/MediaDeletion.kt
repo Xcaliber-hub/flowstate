@@ -6,7 +6,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * 1.9.5: deletes a chat media file from the push Worker's R2 bucket (DELETE on the file's own
+ * 1.9.5: deletes a chat media file from the push Worker's KV store (DELETE on the file's own
  * URL, with the sender's ID token; the Worker only lets the owner delete), so deleting a
  * GIF/sticker message does not leave the file behind. Best effort: a failure here never blocks
  * deleting the message itself.
