@@ -27,7 +27,7 @@ class SyllabusTest {
     @Test
     fun bundledAssetParsesWithTheMockupCounts() {
         val syl = SyllabusParser.parse(asset())
-        assertEquals(listOf("jee", "neet", "iat"), syl.exams.map { it.id })
+        assertEquals(listOf("jee", "neet", "iat", "cbse12pcm", "cbse12pcb"), syl.exams.map { it.id })
         val jee = syl.exam("jee")!!
         assertEquals("JEE Main", jee.chip)
         assertEquals(listOf("Physics" to 29, "Chemistry" to 21, "Mathematics" to 22), jee.subjects.map { it.name to it.chapters.size })
@@ -195,6 +195,19 @@ class SyllabusTest {
     // ---- Stats and "Up next" ----
 
     @Test
+    fun boardsPcmAndPcb() {
+        val syl = SyllabusParser.parse(asset())
+        val pcm = syl.exam("cbse12pcm")!!
+        val pcb = syl.exam("cbse12pcb")!!
+        assertEquals(listOf("Physics" to 14, "Chemistry" to 10, "Mathematics" to 13), pcm.subjects.map { it.name to it.chapters.size })
+        assertEquals(listOf("Physics" to 14, "Chemistry" to 10, "Biology" to 13), pcb.subjects.map { it.name to it.chapters.size })
+        assertTrue(pcm.matches("Class 12 Boards"))
+        assertTrue(pcb.matches("CBSE Physics"))
+        // Shared chapters tick once: Boards PCB Physics is the same chapter as JEE's.
+        assertTrue(syl.alsoIn("cbse12pcb", "Physics", "Wave Optics").map { it.id }.containsAll(listOf("jee", "cbse12pcm")))
+    }
+
+    @Test
     fun statsAverageStepsAcrossChapters() {
         val full = SyllabusStep.entries.fold(ChapterProgress.empty("a")) { p, s -> ChapterEdits.toggle(p, s, 1L) }
         val two = ChapterEdits.toggle(ChapterEdits.toggle(ChapterProgress.empty("b"), SyllabusStep.DONE, 1L), SyllabusStep.R1, 2L)
@@ -202,13 +215,16 @@ class SyllabusTest {
         val s = SyllabusMath.stats(listOf(full, two, none))
         assertEquals(3, s.chapters)
         assertEquals(2, s.done)
-        assertEquals(9f / 21f, s.fraction, 1e-6f)
+        assertEquals(2f / 3f, s.fraction, 1e-6f)
         assertEquals(5, s.revisions)
         assertEquals(1, s.inProgress)
         assertEquals(1, s.notStarted)
         assertEquals(2f / 3f, s.stepShare[0], 1e-6f)
         assertEquals(1f / 3f, s.stepShare[SyllabusStep.MOCK.ordinal], 1e-6f)
-        assertEquals(43, SyllabusMath.percent(s.fraction))
+        assertEquals(67, SyllabusMath.percent(s.fraction))
+        // A chapter's own % follows "Chapter done" too: revisions alone don't move it.
+        assertEquals(100, SyllabusMath.percent(two.fraction))
+        assertEquals(0, SyllabusMath.percent(ChapterEdits.toggle(none, SyllabusStep.R1, 1L).fraction))
         assertEquals(0, SyllabusMath.stats(emptyList<ChapterProgress>()).chapters)
     }
 

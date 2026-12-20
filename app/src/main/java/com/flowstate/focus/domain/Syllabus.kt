@@ -126,8 +126,10 @@ data class ChapterProgress(
 ) {
     fun isDone(step: SyllabusStep): Boolean = step in ticks
     val doneSteps: Int get() = ticks.size
-    /** Completed steps / 7. */
-    val fraction: Float get() = ticks.size / SyllabusStep.COUNT.toFloat()
+    /** 1.9.4: completion follows "Chapter done" only (1 or 0), same rule as [SyllabusStats.fraction]. */
+    val fraction: Float get() = if (isDone(SyllabusStep.DONE)) 1f else 0f
+    /** Completed steps / 7, for the "x of 7 steps" line. */
+    val stepFraction: Float get() = ticks.size / SyllabusStep.COUNT.toFloat()
     val nextStep: SyllabusStep? get() = SyllabusStep.entries.firstOrNull { it !in ticks }
     val started: Boolean get() = ticks.isNotEmpty()
     val complete: Boolean get() = ticks.size == SyllabusStep.COUNT
@@ -213,7 +215,7 @@ data class SyllabusStats(
     val chapters: Int,
     /** Chapters with "Chapter done" ticked. */
     val done: Int,
-    /** Mean chapter fraction (completed steps / 7). */
+    /** Completion: chapters with "Chapter done" ticked / all chapters (1.9.4; revisions, PYQs and mocks don't count). */
     val fraction: Float,
     val revisions: Int,
     val pyqSets: Int,
@@ -233,7 +235,7 @@ object SyllabusMath {
         return SyllabusStats(
             chapters = ps.size,
             done = ps.count { it.isDone(SyllabusStep.DONE) },
-            fraction = ps.sumOf { it.doneSteps } / (ps.size * SyllabusStep.COUNT).toFloat(),
+            fraction = ps.count { it.isDone(SyllabusStep.DONE) } / ps.size.toFloat(),
             revisions = ps.sumOf { it.revisions },
             pyqSets = ps.sumOf { it.pyqSets },
             stepShare = SyllabusStep.entries.map { s -> ps.count { it.isDone(s) } / ps.size.toFloat() },
