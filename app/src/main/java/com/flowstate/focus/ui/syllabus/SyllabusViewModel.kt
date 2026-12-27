@@ -1,5 +1,8 @@
 package com.flowstate.focus.ui.syllabus
 
+import com.flowstate.focus.domain.groups.ActivityEvent
+import com.flowstate.focus.domain.groups.ActivityEvents
+import com.flowstate.focus.domain.groups.ActivityKind
 import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
@@ -80,7 +83,17 @@ class SyllabusViewModel @Inject constructor(
         prefs.edit().putString(KEY_EXAM, id).apply()
     }
 
-    fun toggle(subject: String, chapter: String, step: SyllabusStep) = edit(subject, chapter) { ChapterEdits.toggle(it, step, System.currentTimeMillis()) }
+    fun toggle(subject: String, chapter: String, step: SyllabusStep) = edit(subject, chapter) { before ->
+        val after = ChapterEdits.toggle(before, step, System.currentTimeMillis())
+        // 1.9.9: a step newly ticked shows in the groups' Recent activity; revisions get their own kind.
+        if (!before.isDone(step) && after.isDone(step)) {
+            ActivityEvents.post(ActivityEvent(
+                kind = if (step.isRevision) ActivityKind.REVISION else ActivityKind.SYLLABUS,
+                title = chapter, detail = "$subject · ${step.full}",
+            ))
+        }
+        after
+    }
     fun setPyqSets(subject: String, chapter: String, n: Int) = edit(subject, chapter) { ChapterEdits.setPyqSets(it, n, System.currentTimeMillis()) }
     fun setPyqTarget(subject: String, chapter: String, n: Int) = edit(subject, chapter) { ChapterEdits.setPyqTarget(it, n, System.currentTimeMillis()) }
     fun setMocks(subject: String, chapter: String, n: Int) = edit(subject, chapter) { ChapterEdits.setMocks(it, n, System.currentTimeMillis()) }

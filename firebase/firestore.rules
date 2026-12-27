@@ -1,5 +1,5 @@
 rules_version = '2';
-// Flowstate 1.9.0 (rules unchanged in shape since 1.6.0; 1.8.9 added admin member removal, 1.9.0 the new avatars) — 48 preset avatars, member session/daily stats, emoji pings, group chat with replies, read receipts, typing and message editing,
+// Flowstate 1.9.9 (1.9.9 adds groups/{gid}/activity for Recent activity; rules unchanged in shape since 1.6.0; 1.8.9 added admin member removal, 1.9.0 the new avatars) — 48 preset avatars, member session/daily stats, emoji pings, group chat with replies, read receipts, typing and message editing,
 // plus (new in 1.6.0) the one-device timer lock users/{uid}/state/activeTimer and synced sessions users/{uid}/sessions/{id}. Publish to flowstate-241f0 / (default).
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -94,6 +94,17 @@ service cloud.firestore {
         && (data.text.size() >= 1 || 'mediaUrl' in data)
         && data.sentAt == request.time;
     }
+    function validActivity(data) {
+      return data.keys().hasOnly(['uid', 'name', 'avatarId', 'kind', 'title', 'detail', 'focusMs', 'at'])
+        && data.keys().hasAll(['uid', 'name', 'kind', 'title', 'detail', 'at'])
+        && data.uid == request.auth.uid
+        && validName(data) && validAvatar(data)
+        && data.kind in ['SESSION', 'TASK', 'SYLLABUS', 'REVISION']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.detail is string && data.detail.size() <= 60
+        && (!('focusMs' in data) || (data.focusMs is int && data.focusMs > 0 && data.focusMs <= 2592000000))
+        && data.at == request.time;
+    }
     match /groups/{gid} {
       // Authenticated invite-code holders can fetch a group directly, not list all groups.
       allow get: if signedIn();
@@ -161,6 +172,16 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['seenAt'])
           && request.resource.data.seenAt == request.time;
         allow delete: if signedIn() && uid == request.auth.uid;
+      }
+      // Recent activity (1.9.9): groups/{gid}/activity/{id} = { uid, name, avatarId, kind, title, detail, focusMs?, at }.
+      // Each member posts what they just finished; everyone in the group reads it. No edits; the poster or the
+      // admin (memberIds[0]) can delete.
+      match /activity/{activityId} {
+        allow read: if member(gid);
+        allow create: if member(gid) && validActivity(request.resource.data);
+        allow update: if false;
+        allow delete: if signedIn() && groupExists(gid) && (resource.data.uid == request.auth.uid
+          || get(/databases/$(database)/documents/groups/$(gid)).data.memberIds[0] == request.auth.uid);
       }
       // Typing (1.4.7): groups/{gid}/typing/{uid} = { name, avatarId, at }, rewritten every few
       // seconds while you type and deleted when you stop. Members see it; only you write yours.

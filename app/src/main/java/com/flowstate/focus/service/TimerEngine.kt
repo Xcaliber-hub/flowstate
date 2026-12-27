@@ -397,6 +397,15 @@ class TimerEngine @Inject constructor(
             runCatching { sessions.insert(entity) }
                 .onFailure { android.util.Log.e("Flowstate", "Could not record the session", it) }
         }
+        // 1.9.9: tell the user's groups (Recent activity). Only sessions recorded on this device, never pulled ones.
+        if (durationMs >= com.flowstate.focus.domain.groups.ActivityEvents.MIN_SESSION_MS) {
+            com.flowstate.focus.domain.groups.ActivityEvents.post(com.flowstate.focus.domain.groups.ActivityEvent(
+                kind = com.flowstate.focus.domain.groups.ActivityKind.SESSION,
+                title = s.subject.ifBlank { "Focus session" },
+                detail = if (completed) s.mode.label else "${s.mode.label} · ended early",
+                focusMs = durationMs,
+            ))
+        }
     }
 
     private fun persist(s: TimerState) {

@@ -156,6 +156,11 @@ fun GroupsScreen(settings: AppSettings, onOpenFocus: () -> Unit, onOpenChat: () 
                     } }
                     if (selectedTab == 0) item { WeeklyBoard(state, now, onMemberClick = { profileMemberUid = it }) }
                     else item { LiveRoom(state, now, vm, onOpenFocus, timer, onMemberClick = { profileMemberUid = it }) }
+                    // 1.9.9: everyone's newly finished sessions, tasks, syllabus steps and revisions.
+                    item(key = "recent_activity") {
+                        RecentActivityCard(state.activity, state.activityLoaded, selfUid = state.user?.uid, now = now,
+                            onMemberClick = { profileMemberUid = it })
+                    }
                     item {
                         val cs = MaterialTheme.colorScheme
                         val actionColors = ButtonDefaults.outlinedButtonColors(

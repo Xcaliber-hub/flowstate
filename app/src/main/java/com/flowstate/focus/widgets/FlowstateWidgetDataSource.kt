@@ -160,6 +160,8 @@ class FlowstateWidgetDataSource @Inject constructor(
     internal suspend fun toggleTask(id: Long) {
         val task = tasks.byId(id) ?: return
         tasks.update(task.copy(done = !task.done))
+        if (!task.done) com.flowstate.focus.domain.groups.ActivityEvents.post(
+            com.flowstate.focus.domain.groups.ActivityEvent(com.flowstate.focus.domain.groups.ActivityKind.TASK, task.title, task.category))
     }
 
     internal suspend fun exam(): ExamWidgetData {

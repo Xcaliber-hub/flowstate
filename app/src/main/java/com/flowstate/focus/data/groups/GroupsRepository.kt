@@ -89,7 +89,12 @@ fun ChatMessage.standInText(): String = text.ifBlank {
     val unreadCounts: Map<String, Int> = emptyMap(),
     /** Open chat only: other members typing right now, for the typing bubble. */
     val typing: List<TypingMember> = emptyList())
- data class GroupsState(val incomingPings: List<EmojiPing> = emptyList(), val configured: Boolean = false, val user: GroupUser? = null, val groups: List<FocusGroup> = emptyList(), val selectedGroup: FocusGroup? = null, val members: List<GroupMember> = emptyList(), val loading: Boolean = false, val busy: Boolean = false, val error: String? = null, val notice: String? = null, val profileSaving: Boolean = false, val profileSaveVersion: Long = 0L)
+ data class GroupsState(
+    /** 1.9.9: the selected group's Recent activity, newest first. */
+    val activity: List<com.flowstate.focus.domain.groups.GroupActivity> = emptyList(),
+    /** False until the first activity snapshot arrives, so the card can show a spinner instead of "nothing yet". */
+    val activityLoaded: Boolean = false,
+    val incomingPings: List<EmojiPing> = emptyList(), val configured: Boolean = false, val user: GroupUser? = null, val groups: List<FocusGroup> = emptyList(), val selectedGroup: FocusGroup? = null, val members: List<GroupMember> = emptyList(), val loading: Boolean = false, val busy: Boolean = false, val error: String? = null, val notice: String? = null, val profileSaving: Boolean = false, val profileSaveVersion: Long = 0L)
 
 @Singleton
 class GroupsRepository @Inject constructor(
@@ -182,6 +187,8 @@ class GroupsRepository @Inject constructor(
             auth = FirebaseAuth.getInstance(app); db = FirebaseFirestore.getInstance(app)
             auth?.addAuthStateListener { a -> scope.launch { val current = a.currentUser; acceptAuth(current?.uid, current?.displayName) } }
         }.onFailure { setError(it) }
+        // 1.9.9: post what this user finishes (sessions, tasks, syllabus steps) to their groups' Recent activity.
+        if (configured) scope.launch { com.flowstate.focus.domain.groups.ActivityEvents.events.collect { e -> runCatching { postActivity(e) }.onFailure { Log.w("Flowstate", "Could not post activity", it) } } }
     }
 
     fun signIn(email: String, password: String) = launchBusy { require(emailOk(email) && password.isNotEmpty()) { "Enter a valid email and password." }; authRequired().signInWithEmailAndPassword(email.trim(), password).await() }
@@ -253,7 +260,51 @@ class GroupsRepository @Inject constructor(
     fun selectGroup(id: String) {
         val g = groupList.firstOrNull { it.id == id } ?: return
         selection.edit().putString(KEY_SELECTED, id).apply()
-        _state.value = _state.value.copy(selectedGroup = g, members = emptyList(), loading = true); attachMembers(g)
+        _state.value = _state.value.copy(selectedGroup = g, members = emptyList(), activity = emptyList(), activityLoaded = false, loading = true); attachMembers(g)
+    }
+
+    /**
+     * 1.9.9: writes one finished activity to groups/{gid}/activity in every group this user is in. Waits a
+     * little for sign-in after a cold start (a widget tick can arrive before auth is restored), then drops it.
+     */
+    private suspend fun postActivity(e: com.flowstate.focus.domain.groups.ActivityEvent) {
+        var waited = 0L
+        while ((activeUser == null || groupList.isEmpty()) && waited < ACTIVITY_WAIT_MS) { delay(1_000L); waited += 1_000L }
+        val user = activeUser ?: return
+        if (authRequired().currentUser?.uid != user.uid) return
+        val groups = groupList.takeIf { it.isNotEmpty() } ?: return
+        val focus = e.focusMs ?: focusedOn(user.uid, e.title)
+        val data = buildMap<String, Any> {
+            put("uid", user.uid); put("name", user.name); put("avatarId", user.avatarId)
+            put("kind", e.kind.name); put("title", e.title); put("detail", e.detail)
+            if (focus > 0L) put("focusMs", focus)
+            put("at", FieldValue.serverTimestamp())
+        }
+        groups.forEach { g ->
+            runCatching { dbRequired().collection("groups").document(g.id).collection("activity").document().set(data).await() }
+                .onFailure { Log.w("Flowstate", "Activity not posted to ${g.id} (publish the 1.9.9 rules?)", it) }
+        }
+    }
+
+    /** Total focus this user logged on sessions whose subject is [title] (case and spacing ignored). */
+    private suspend fun focusedOn(uid: String, title: String): Long {
+        val key = title.replace(Regex("\\s+"), " ").trim().lowercase(Locale.ROOT)
+        if (key.isEmpty()) return 0L
+        val rows = runCatching { sessions.all() }.getOrDefault(emptyList())
+        return rows.filter { it.ownerUid == uid || (it.ownerUid == null && ownership.getString("owner_${it.id}", null) == uid) }
+            .filter { it.subject.replace(Regex("\\s+"), " ").trim().lowercase(Locale.ROOT) == key }
+            .sumOf { it.durationMs.coerceAtLeast(0L) }
+    }
+
+    private fun decodeActivity(d: DocumentSnapshot): com.flowstate.focus.domain.groups.GroupActivity? {
+        val kind = com.flowstate.focus.domain.groups.ActivityKind.fromName(d.getString("kind")) ?: return null
+        val at = d.getTimestamp("at", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time ?: System.currentTimeMillis()
+        return com.flowstate.focus.domain.groups.GroupActivity(
+            id = d.id, uid = d.getString("uid").orEmpty(), name = d.getString("name").orEmpty().ifBlank { "Focus member" },
+            avatarId = PresetAvatars.fallback(d.getString("avatarId")), kind = kind,
+            title = d.getString("title").orEmpty().ifBlank { kind.label }, detail = d.getString("detail").orEmpty(),
+            focusMs = d.getLong("focusMs")?.takeIf { it > 0L }, at = at,
+        )
     }
     fun leaveGroup() = launchBusy {
         val u = requireUser(); val g = _state.value.selectedGroup ?: error("Select a group first."); val ref = dbRequired().collection("groups").document(g.id)
@@ -803,6 +854,20 @@ class GroupsRepository @Inject constructor(
         clearMemberListeners(); selectedMembers = emptyList()
         val u = activeUser ?: return
         memberListeners += attachChatBadge(group, u.uid)
+        // 1.9.9 Recent activity: the newest few finished things from every member.
+        memberListeners += dbRequired().collection("groups").document(group.id).collection("activity")
+            .orderBy("at", Query.Direction.DESCENDING).limit(com.flowstate.focus.domain.groups.ActivityEvents.FEED_SIZE.toLong())
+            .addSnapshotListener { snap, err ->
+                if (activeUser?.uid != u.uid || _state.value.selectedGroup?.id != group.id) return@addSnapshotListener
+                if (err != null) {
+                    // Most likely the 1.9.9 rules aren't published yet; the card says nothing has happened rather than erroring.
+                    Log.w("Flowstate", "Activity listener failed for ${group.id}", err)
+                    _state.update { it.copy(activity = emptyList(), activityLoaded = true) }
+                    return@addSnapshotListener
+                }
+                val items = snap?.documents.orEmpty().mapNotNull(::decodeActivity).filter { it.uid in group.memberIds }.sortedByDescending { it.at }
+                _state.update { it.copy(activity = items, activityLoaded = true) }
+            }
         memberListeners += dbRequired().collection("groups").document(group.id).collection("members").addSnapshotListener { snap, err ->
             if (authRequired().currentUser?.uid != u.uid || activeUser?.uid != u.uid) return@addSnapshotListener
             if (err != null) { setError(err); _state.update { it.copy(loading = false) }; return@addSnapshotListener }
@@ -895,6 +960,8 @@ class GroupsRepository @Inject constructor(
 }
 
 private const val PING_RETRY_MS = 15_000L
+/** 1.9.9: how long a finished activity waits for sign-in before it is dropped. */
+private const val ACTIVITY_WAIT_MS = 20_000L
 private const val CHAT_PAGE = 50L
 /** How often a typer rewrites their typing entry, and how long others keep showing it after the last rewrite. */
 private const val TYPING_REFRESH_MS = 4_000L

@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.flowstate.focus.data.db.TaskEntity
 import com.flowstate.focus.data.repo.TaskRepository
+import com.flowstate.focus.domain.groups.ActivityEvent
+import com.flowstate.focus.domain.groups.ActivityEvents
+import com.flowstate.focus.domain.groups.ActivityKind
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -35,7 +38,11 @@ class TasksViewModel @Inject constructor(private val repo: TaskRepository) : Vie
         }
     }
 
-    fun toggle(task: TaskEntity) = viewModelScope.launch { repo.update(task.copy(done = !task.done)) }
+    fun toggle(task: TaskEntity) = viewModelScope.launch {
+        repo.update(task.copy(done = !task.done))
+        // 1.9.9: ticking a task off shows in the groups' Recent activity (unticking does not).
+        if (!task.done) ActivityEvents.post(ActivityEvent(ActivityKind.TASK, task.title, task.category))
+    }
     fun delete(task: TaskEntity) = viewModelScope.launch { repo.delete(task) }
     fun clearDone() = viewModelScope.launch { repo.clearDone() }
 }
